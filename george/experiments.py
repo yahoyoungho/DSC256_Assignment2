@@ -14,10 +14,11 @@ import torch
 
 from features import History, encode, snapshot_examples, previous_sets
 from metrics import evaluate_scores, bootstrap_lift, rank_scores
-from models import Baseline, Learned, RankEnsemble, SnapshotRecommender
+from models import Baseline, Boosted, Learned, RankEnsemble, SnapshotRecommender
 from pipeline import clean, temporal_split
 
 HERE = Path(__file__).resolve().parent
+METRIC = 'user_hit_at_1'
 
 
 def write_json(path, obj):
@@ -27,14 +28,14 @@ def write_json(path, obj):
 def fit_cached(config, h, cache_dir, tag, validation=None, epochs=None, training_cache=None):
     key = hashlib.sha256(json.dumps([config, tag, epochs], sort_keys=True).encode()).hexdigest()[:20]
     params, info = cache_dir / f'{key}.npz', cache_dir / f'{key}.json'
-    model = Learned(**config)
+    model = Boosted(**config) if config['kind'] == 'xgboost' else Learned(**config)
     if params.exists() and info.exists():
         record = json.loads(info.read_text())
         model.load_parameters(params, h.prior)
         model.best_epoch, model.curve = record['best_epoch'], record['curve']
         return model, record
     started = time.perf_counter()
-    model.fit(h, validation=validation, epochs=epochs, training_cache=training_cache)
+    model.fit(h, validation=validation, epochs=epochs, training_cache=training_cache, metric=METRIC)
     record = {'config': config, 'best_epoch': model.best_epoch, 'curve': model.curve,
               'training_seconds': time.perf_counter() - started,
               'training_examples': model.training_examples, 'parameter_bytes': 0}
@@ -62,25 +63,43 @@ def model_metrics(model, h, events):
     return scores, result
 
 
-def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
+def load(dataset, data_dir, output, config):
+    if dataset == 'csv2025':
+        r, gg, all_users, audit = clean(data_dir, output)
+        return r, gg, all_users, audit, None
+    from steam_v2_data import prepare
+    r, gg, side, audit = prepare(data_dir, output, user_fraction=config.get('user_fraction', 1.))
+    r['edited'] = False
+    return r, gg, sorted(r.author_steamid.unique()), audit, side
+
+
+def run(data_dir, output, config_path=HERE / 'experiment_config.json', dataset='csv2025'):
     started = time.perf_counter()
     output.mkdir(parents=True, exist_ok=True)
     cache_dir = output / 'checkpoints'
     cache_dir.mkdir(exist_ok=True)
     config = json.loads(config_path.read_text())
-    print('Cleaning nine-genre data...', flush=True)
-    r, gg, all_users, audit = clean(data_dir, output)
+    global METRIC
+    METRIC = config.get('selection_metric', 'user_hit_at_1')
+    print(f'Cleaning nine-genre data ({dataset})...', flush=True)
+    r, gg, all_users, audit, side = load(dataset, data_dir, output, config)
     r, first, second = temporal_split(r)
-    r.to_csv(output / 'split_interactions.csv.gz', index=False)
+    r.drop(columns=[c for c in r.columns if c.startswith(('review_', 'snapshot_'))]
+           + [c for c in ('hours', 'products', 'date') if c in r.columns]).to_csv(output / 'split_interactions.csv.gz', index=False)
     users = pd.Index(all_users, dtype='string')
     genres = sorted(gg.genre.unique())
     e = encode(r, users, gg, genres)
+    if side is not None:
+        from steam_v2_data import event_features
+        e.x, e.x_names = event_features(r, side['features'], side['store'], side['names'])
     train, val, test = [e.take(r.split.eq(s).to_numpy()) for s in ['train', 'validation', 'test']]
     h = History(train, len(users), first)
     print(f'Train {len(train):,}; validation {len(val):,}; test {len(test):,}; genres {len(genres)}', flush=True)
     source_hash = hashlib.sha256(b''.join((HERE / f).read_bytes() for f in
-        ['genres.py', 'pipeline.py', 'features.py', 'metrics.py', 'models.py', 'experiments.py'])).hexdigest()
-    data_hash = hashlib.sha256(e.u.tobytes() + e.t.tobytes() + e.y.tobytes()).hexdigest()
+        ['genres.py', 'pipeline.py', 'steam_v2_data.py', 'features.py', 'metrics.py', 'models.py',
+         'experiments.py'])).hexdigest()
+    data_hash = hashlib.sha256(e.u.tobytes() + e.t.tobytes() + e.y.tobytes()
+                               + (b'' if e.x is None else e.x.tobytes())).hexdigest()
     tag = source_hash + data_hash
     pd.DataFrame({'genre': genres, 'positive_review_memberships': train.y.sum(axis=0),
                   'membership_rate': h.prior}).to_csv(output / 'train_genre_distribution.csv', index=False)
@@ -97,6 +116,8 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
         'fractional_profile': [('fractional', {})],
         'markov1': [('markov1', {'alpha': a}) for a in config['markov_prior_strengths']],
     }
+    if e.x is not None:
+        choices['hours_profile'] = [('hours', {})]
     for name, options in choices.items():
         best = None
         for kind, params in options:
@@ -106,52 +127,81 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
             row = {'model': name, 'config': json.dumps(m.config(), sort_keys=True),
                    'training_seconds': time.perf_counter() - clock - evaluated[0]['scoring_seconds'], **evaluated[0]}
             search_rows.append(row)
-            if best is None or row['user_hit_at_1'] > best[0]['user_hit_at_1']:
+            if best is None or row[METRIC] > best[0][METRIC]:
                 best = row, m
         row, model = best
         rows.append(row); fitted[name] = model
         specs[name] = {'family': 'baseline', 'config': model.config()}
-        print(f"Validation {name}: {row['user_hit_at_1']:.4%}", flush=True)
+        print(f"Validation {name}: Hit@1 {row['user_hit_at_1']:.4%}, macro recall {row['macro_recall_at_1']:.4%}, {METRIC} {row[METRIC]:.4%}", flush=True)
 
     print('Building historical snapshot features and strict-time transitions...', flush=True)
-    logistic_cache = snapshot_examples(train, len(users))
+    modes = config.get('feature_modes', ['history']) if e.x is not None else ['history']
+    feature_caches = {}
+    for mode in modes:
+        feature_caches[mode] = snapshot_examples(train, len(users), mode)
+        print(f'Feature set {mode}: {feature_caches[mode][0].shape[1]} columns, '
+              f'{len(feature_caches[mode][0]):,} training snapshots', flush=True)
     sequence_cache = previous_sets(train)
-    seed_rows = []
-    for family in ['logistic', 'mf', 'fmc', 'fpmc']:
+    seed_rows, feature_rows = [], []
+    families = (['logistic'] + (['mlp'] if config.get('mlp_hidden') else [])
+                + (['xgboost'] if config.get('xgboost') and e.x is not None else []) + ['mf', 'fmc', 'fpmc'])
+    for family in families:
         candidates = []
         if family == 'logistic':
-            candidates = [dict(kind=family, dim=4, lr=config['learning_rate'], l2=l2,
-                               seed=config['seeds'][0], max_epochs=config['max_epochs']) for l2 in config['logistic_l2']]
+            candidates = [dict(kind=family, dim=4, lr=config['learning_rate'], l2=l2, feature_mode=mode,
+                               seed=config['seeds'][0], max_epochs=config['max_epochs'])
+                          for mode in modes for l2 in config['logistic_l2']]
+        elif family == 'mlp':
+            candidates = [dict(kind=family, dim=hidden, lr=config['learning_rate'], l2=config['logistic_l2'][0],
+                               feature_mode=mode, seed=config['seeds'][0], max_epochs=config['max_epochs'])
+                          for mode in modes for hidden in config['mlp_hidden']]
+        elif family == 'xgboost':
+            candidates = [dict(kind=family, feature_mode=mode, seed=config['seeds'][0], **settings)
+                          for mode in config['xgboost']['feature_modes'] for settings in config['xgboost']['settings']]
         else:
             candidates = [dict(kind=family, dim=d, lr=config['learning_rate'], l2=config['factor_l2'],
                                seed=config['seeds'][0], max_epochs=config['max_epochs']) for d in config['factor_dimensions']]
         best = None
-        training_cache = logistic_cache if family == 'logistic' else sequence_cache
 
         def trial(c):
+            training_cache = feature_caches[c['feature_mode']] if c['kind'] in ('logistic', 'mlp', 'xgboost') else sequence_cache
             m, record = fit_cached(c, h, cache_dir, tag + ':train', validation=val, training_cache=training_cache)
             _, evaluated = model_metrics(m, h, val)
             row = {'model': family, 'config': json.dumps(c, sort_keys=True), 'best_epoch': m.best_epoch,
                    'training_seconds': record['training_seconds'], 'parameter_bytes': record['parameter_bytes'], **evaluated[0]}
             search_rows.append(row)
             curves.extend({'model': family, 'config': json.dumps(c, sort_keys=True), **point} for point in m.curve)
-            print(f"Validation {family} d={c['dim']} lr={c['lr']} l2={c['l2']} seed={c['seed']}: {row['user_hit_at_1']:.4%}, epoch {m.best_epoch}", flush=True)
+            print(f"Validation {family} d={c['dim']} lr={c['lr']} l2={c['l2']} seed={c['seed']}: Hit@1 {row['user_hit_at_1']:.4%}, macro recall {row['macro_recall_at_1']:.4%}, {METRIC} {row[METRIC]:.4%}, epoch {m.best_epoch}", flush=True)
             return row, m, c
 
         for c in candidates:
             attempt = trial(c)
-            if best is None or attempt[0]['user_hit_at_1'] > best[0]['user_hit_at_1']:
+            if best is None or attempt[0][METRIC] > best[0][METRIC]:
                 best = attempt
-        if family != 'logistic':
+        if family not in ('logistic', 'xgboost'):
             for refinement in config['factor_refinements']:
                 attempt = trial({**best[2], **refinement})
-                if attempt[0]['user_hit_at_1'] > best[0]['user_hit_at_1']:
+                if attempt[0][METRIC] > best[0][METRIC]:
                     best = attempt
         row, model, chosen = best
+        if family == 'logistic':
+            x_train = feature_caches[chosen['feature_mode']][0]
+            weight = model.net.weight.detach().numpy() * x_train.std(axis=0)[None, :]
+            names = h.feature_names(chosen['feature_mode'])
+            for j, g in enumerate(genres):
+                names = [n[:-len(f'_g{j}')] + '_' + g if n.endswith(f'_g{j}') else n for n in names]
+            coefficients = pd.DataFrame(weight.T, columns=genres, index=names)
+            coefficients['max_abs_standardized'] = coefficients[genres].abs().max(axis=1)
+            coefficients.sort_values('max_abs_standardized', ascending=False).rename_axis('feature').to_csv(
+                output / 'logistic_standardized_coefficients.csv')
         members, configs, epochs = [model], [chosen], [model.best_epoch]
         seed_rows.append({'model': family, 'seed': chosen['seed'], **row})
         times = row['training_seconds']
-        for seed in config['seeds'][1:]:
+        if family == 'xgboost':
+            names = h.feature_names(chosen['feature_mode'])
+            model.feature_importance(names).sort_values(ascending=False).rename('total_gain').rename_axis('feature').to_csv(
+                output / 'xgboost_feature_importance.csv')
+        for seed in (config['seeds'][1:] if family != 'xgboost' else []):
             seed_config = {**chosen, 'seed': seed}
             seed_row, seed_model, _ = trial(seed_config)
             members.append(seed_model); configs.append(seed_config); epochs.append(seed_model.best_epoch)
@@ -165,12 +215,17 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
         specs[family] = {'family': family, 'configs': configs, 'epochs': epochs}
         pd.DataFrame(search_rows).to_csv(output / 'validation_search.csv', index=False)
         pd.DataFrame(curves).to_csv(output / 'training_curves.csv', index=False)
-    del logistic_cache, sequence_cache
+    del feature_caches, sequence_cache
     gc.collect()
+    search = pd.DataFrame(search_rows)
+    learned = search[search.model.isin(['logistic', 'mlp', 'xgboost'])].copy()
+    learned['feature_mode'] = learned.config.map(lambda c: json.loads(c).get('feature_mode'))
+    learned.groupby(['model', 'feature_mode'], sort=False)[['user_hit_at_1', 'macro_recall_at_1', 'hit_macro_harmonic']].max().reset_index().to_csv(
+        output / 'feature_set_comparison.csv', index=False)
     # Two strongest different families. Rank normalization is applied before
     # mixing, including for sigmoid outputs versus BPR's uncalibrated logits.
     eligible = sorted([row for row in rows if row['model'] not in ['uniform_random', 'fractional_profile']],
-                      key=lambda row: -row['user_hit_at_1'])
+                      key=lambda row: -row[METRIC])
     a, b = [row['model'] for row in eligible[:2]]
     best_mix = None
     for weight in config['ensemble_weights']:
@@ -179,13 +234,13 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
         row = {'model': 'ensemble', 'config': json.dumps({'members': [a, b], 'weights': [weight, 1 - weight]}),
                'training_seconds': 0., **evaluation[0]}
         search_rows.append(row)
-        if best_mix is None or row['user_hit_at_1'] > best_mix[0]['user_hit_at_1']:
+        if best_mix is None or row[METRIC] > best_mix[0][METRIC]:
             best_mix = row, m, weight
     row, mix, weight = best_mix
     rows.append(row); fitted['ensemble'] = mix
     specs['ensemble'] = {'family': 'ensemble', 'members': [specs[a], specs[b]], 'weights': [weight, 1 - weight]}
     # Stable tie rule favors earlier simpler entries. No test data accessed for selection.
-    winner = max(rows, key=lambda row: row['user_hit_at_1'])['model']
+    winner = max(rows, key=lambda row: row[METRIC])['model']
     write_json(output / 'selected_models.json', {'winner': winner, 'specs': specs})
     pd.DataFrame(rows).to_csv(output / 'validation_metrics.csv', index=False)
     pd.DataFrame(search_rows).to_csv(output / 'validation_search.csv', index=False)
@@ -211,7 +266,7 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
     fit_events = e.take(e.t < second)
     th = History(fit_events, len(users), second)
     test_rows, cohort_rows, genre_rows = [], [], []
-    base_users = selected_users = None
+    base_users = selected_users = mode_users = None
     for name, spec in specs.items():
         clock = time.perf_counter()
         model = refit(spec, th, cache_dir, tag + ':trainval')
@@ -222,9 +277,11 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
         cohort_rows.append(cohorts.assign(model=name))
         per_genre['genre'] = [genres[i] for i in per_genre.genre_index]
         genre_rows.append(per_genre.assign(model=name))
-        print(f"Test {name}: {metrics['user_hit_at_1']:.4%}", flush=True)
+        print(f"Test {name}: Hit@1 {metrics['user_hit_at_1']:.4%}, macro recall {metrics['macro_recall_at_1']:.4%}, {METRIC} {metrics[METRIC]:.4%}", flush=True)
         if name == 'global_mode':
             base_users = per_user
+        if name == 'user_mode':
+            mode_users = per_user
         if name == winner:
             selected_users = per_user
             out = r.loc[r.split.eq('test')].copy()
@@ -240,16 +297,18 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
     pd.concat(genre_rows).to_csv(output / 'test_per_genre.csv', index=False)
 
     # Review-edit sensitivity: same calendar boundaries, unedited records only.
-    sensitivity = []
-    unedited = ~r.edited.to_numpy(dtype=bool)
-    uh = History(e.take((e.t < second) & unedited), len(users), second)
-    ue = e.take((e.t >= second) & unedited)
-    for name in ['global_mode', 'user_mode', 'repeat_last', 'markov1']:
-        model = refit(specs[name], uh, cache_dir, tag + ':unedited')
-        _, result = model_metrics(model, uh, ue)
-        sensitivity.append({'model': name, **result[0]})
-    pd.DataFrame(sensitivity).to_csv(output / 'unedited_sensitivity.csv', index=False)
-    del uh, th, h
+    if dataset == 'csv2025':
+        sensitivity = []
+        unedited = ~r.edited.to_numpy(dtype=bool)
+        uh = History(e.take((e.t < second) & unedited), len(users), second)
+        ue = e.take((e.t >= second) & unedited)
+        for name in ['global_mode', 'user_mode', 'repeat_last', 'markov1']:
+            model = refit(specs[name], uh, cache_dir, tag + ':unedited')
+            _, result = model_metrics(model, uh, ue)
+            sensitivity.append({'model': name, **result[0]})
+        pd.DataFrame(sensitivity).to_csv(output / 'unedited_sensitivity.csv', index=False)
+        del uh
+    del th, h
     gc.collect()
 
     # Refit winner only after evaluation, using selected epochs without test tuning.
@@ -274,7 +333,11 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
                'source_code_sha256': source_hash, 'clean_event_sha256': data_hash,
                'versions': {'python': platform.python_version(), 'numpy': np.__version__, 'pandas': pd.__version__, 'torch': torch.__version__},
                'wall_seconds': time.perf_counter() - started, 'config': config,
-               'evaluation_status': 'Exploratory temporal holdout: overlapping events were inspected in v1; not an untouched confirmatory test.',
+               'test_lift_vs_user_mode': bootstrap_lift(mode_users, selected_users, samples=config['bootstrap_samples']),
+               'dataset': dataset,
+               'evaluation_status': ('Exploratory temporal holdout: overlapping events were inspected in v1; not an untouched confirmatory test.'
+                                     if dataset == 'csv2025' else
+                                     'Temporal holdout on UCSD Steam V2; all selection used the validation window only.'),
                'development_fold_status': 'Earlier temporal diagnostics with settings selected on the later validation window; not independent nested cross-validation.'}
     write_json(output / 'summary.json', summary)
     print(json.dumps({'winner': winner, 'lift': summary['test_lift'], 'seconds': summary['wall_seconds']}, indent=2))
@@ -282,9 +345,14 @@ def run(data_dir, output, config_path=HERE / 'experiment_config.json'):
 
 
 if __name__ == '__main__':
+    defaults = {'csv2025': ('steam_dataset_2025_csv', 'outputs_v2', 'experiment_config.json'),
+                'steam_v2': ('steam_v2_data', 'outputs_steam_v2', 'experiment_config_steam_v2.json')}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data-dir', type=Path, default=HERE.parent / 'steam_dataset_2025_csv')
-    parser.add_argument('--output-dir', type=Path, default=HERE / 'outputs_v2')
-    parser.add_argument('--config', type=Path, default=HERE / 'experiment_config.json')
+    parser.add_argument('--dataset', choices=sorted(defaults), default='csv2025')
+    parser.add_argument('--data-dir', type=Path)
+    parser.add_argument('--output-dir', type=Path)
+    parser.add_argument('--config', type=Path)
     args = parser.parse_args()
-    run(args.data_dir, args.output_dir, args.config)
+    data, out, cfg = defaults[args.dataset]
+    run(args.data_dir or HERE.parent / data, args.output_dir or HERE / out,
+        args.config or HERE / cfg, args.dataset)

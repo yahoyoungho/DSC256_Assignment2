@@ -1,0 +1,305 @@
+{
+  "winner": "hours_profile",
+  "specs": {
+    "uniform_random": {
+      "family": "baseline",
+      "config": {
+        "kind": "random"
+      }
+    },
+    "global_mode": {
+      "family": "baseline",
+      "config": {
+        "kind": "global"
+      }
+    },
+    "recent_popularity": {
+      "family": "baseline",
+      "config": {
+        "kind": "recent",
+        "days": 30
+      }
+    },
+    "user_mode": {
+      "family": "baseline",
+      "config": {
+        "kind": "user"
+      }
+    },
+    "repeat_last": {
+      "family": "baseline",
+      "config": {
+        "kind": "last"
+      }
+    },
+    "recency_profile": {
+      "family": "baseline",
+      "config": {
+        "kind": "recency",
+        "half_life": 30
+      }
+    },
+    "fractional_profile": {
+      "family": "baseline",
+      "config": {
+        "kind": "fractional"
+      }
+    },
+    "markov1": {
+      "family": "baseline",
+      "config": {
+        "kind": "markov1",
+        "alpha": 0.1
+      }
+    },
+    "hours_profile": {
+      "family": "baseline",
+      "config": {
+        "kind": "hours"
+      }
+    },
+    "logistic": {
+      "family": "logistic",
+      "configs": [
+        {
+          "kind": "logistic",
+          "dim": 4,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "exploratory",
+          "seed": 2026,
+          "max_epochs": 12
+        },
+        {
+          "kind": "logistic",
+          "dim": 4,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "exploratory",
+          "seed": 2027,
+          "max_epochs": 12
+        },
+        {
+          "kind": "logistic",
+          "dim": 4,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "exploratory",
+          "seed": 2028,
+          "max_epochs": 12
+        }
+      ],
+      "epochs": [
+        7,
+        3,
+        3
+      ]
+    },
+    "mlp": {
+      "family": "mlp",
+      "configs": [
+        {
+          "kind": "mlp",
+          "dim": 32,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "metadata",
+          "seed": 2026,
+          "max_epochs": 12
+        },
+        {
+          "kind": "mlp",
+          "dim": 32,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "metadata",
+          "seed": 2027,
+          "max_epochs": 12
+        },
+        {
+          "kind": "mlp",
+          "dim": 32,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "feature_mode": "metadata",
+          "seed": 2028,
+          "max_epochs": 12
+        }
+      ],
+      "epochs": [
+        12,
+        12,
+        12
+      ]
+    },
+    "xgboost": {
+      "family": "xgboost",
+      "configs": [
+        {
+          "kind": "xgboost",
+          "feature_mode": "exploratory",
+          "seed": 2026,
+          "dim": 6,
+          "lr": 0.1,
+          "l2": 1.0,
+          "max_epochs": 300,
+          "check_every": 25
+        }
+      ],
+      "epochs": [
+        300
+      ]
+    },
+    "mf": {
+      "family": "mf",
+      "configs": [
+        {
+          "kind": "mf",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2026,
+          "max_epochs": 12
+        },
+        {
+          "kind": "mf",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2027,
+          "max_epochs": 12
+        },
+        {
+          "kind": "mf",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2028,
+          "max_epochs": 12
+        }
+      ],
+      "epochs": [
+        12,
+        12,
+        7
+      ]
+    },
+    "fmc": {
+      "family": "fmc",
+      "configs": [
+        {
+          "kind": "fmc",
+          "dim": 2,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2026,
+          "max_epochs": 12
+        },
+        {
+          "kind": "fmc",
+          "dim": 2,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2027,
+          "max_epochs": 12
+        },
+        {
+          "kind": "fmc",
+          "dim": 2,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2028,
+          "max_epochs": 12
+        }
+      ],
+      "epochs": [
+        1,
+        1,
+        1
+      ]
+    },
+    "fpmc": {
+      "family": "fpmc",
+      "configs": [
+        {
+          "kind": "fpmc",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2026,
+          "max_epochs": 12
+        },
+        {
+          "kind": "fpmc",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2027,
+          "max_epochs": 12
+        },
+        {
+          "kind": "fpmc",
+          "dim": 8,
+          "lr": 0.003,
+          "l2": 0.0001,
+          "seed": 2028,
+          "max_epochs": 12
+        }
+      ],
+      "epochs": [
+        12,
+        12,
+        12
+      ]
+    },
+    "ensemble": {
+      "family": "ensemble",
+      "members": [
+        {
+          "family": "baseline",
+          "config": {
+            "kind": "hours"
+          }
+        },
+        {
+          "family": "mf",
+          "configs": [
+            {
+              "kind": "mf",
+              "dim": 8,
+              "lr": 0.003,
+              "l2": 0.0001,
+              "seed": 2026,
+              "max_epochs": 12
+            },
+            {
+              "kind": "mf",
+              "dim": 8,
+              "lr": 0.003,
+              "l2": 0.0001,
+              "seed": 2027,
+              "max_epochs": 12
+            },
+            {
+              "kind": "mf",
+              "dim": 8,
+              "lr": 0.003,
+              "l2": 0.0001,
+              "seed": 2028,
+              "max_epochs": 12
+            }
+          ],
+          "epochs": [
+            12,
+            12,
+            7
+          ]
+        }
+      ],
+      "weights": [
+        0.75,
+        0.25
+      ]
+    }
+  }
+}

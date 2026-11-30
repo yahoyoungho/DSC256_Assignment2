@@ -1,0 +1,165 @@
+{
+  "task_version": "nine-gameplay-genres-v2",
+  "audit": {
+    "archive_rows": 7793069,
+    "sampled_rows_with_keys": 7793069,
+    "invalid_dates_removed": 0,
+    "duplicate_user_game_pairs_removed": 903341,
+    "missing_catalog_reviews_removed": 0,
+    "no_gameplay_genre_reviews_removed": 179761,
+    "users_before_singleton_filter": 2533704,
+    "single_review_users_removed": 1557533,
+    "retained_events": 5152434,
+    "retained_users": 976171,
+    "retained_games": 14045,
+    "fingerprint": "f429403058ac61c1962b9d933e3193ede5346a1ed04a0107c8d39ebc4e45826e",
+    "user_fraction": 1.0,
+    "seed": 256,
+    "user_field": "username",
+    "identity_note": "author_steamid is a legacy column name containing a hashed username/user_id, not a verified Steam ID.",
+    "cohort_note": "Full-observation singleton removal conditions on eventual activity. Evaluation additionally requires past-only history at each cutoff.",
+    "feedback_note": "Reviews record a choice to review, not necessarily liking or purchase. No positive-only flag is assumed."
+  },
+  "genres": [
+    "Action",
+    "Adventure",
+    "Casual",
+    "Massively Multiplayer",
+    "RPG",
+    "Racing",
+    "Simulation",
+    "Sports",
+    "Strategy"
+  ],
+  "selected_model": "hours_profile",
+  "selected_spec": {
+    "family": "baseline",
+    "config": {
+      "kind": "hours"
+    }
+  },
+  "split_counts": {
+    "train": 3604049,
+    "test": 775500,
+    "validation": 772885
+  },
+  "validation_start_utc": "1970-01-18T04:10:33+00:00",
+  "test_start_utc": "1970-01-18T09:12:57+00:00",
+  "event_time_min_utc": "1970-01-15T21:31:40+00:00",
+  "event_time_max_utc": "1970-01-18T12:51:50+00:00",
+  "evaluation_global_mode": "Action",
+  "test_lift": {
+    "lift": -0.04426824301481247,
+    "ci_low": -0.04577688341085496,
+    "ci_high": -0.04290367835799351,
+    "samples": 1000,
+    "seed": 2026
+  },
+  "recommendation_users": 976171,
+  "recommendation_cold_users": 0,
+  "source_code_sha256": "ed321eb7c66c0844459024e200ed86c45483a4573d4d2188ebdac61b32e2bbf5",
+  "clean_event_sha256": "6a82e3111bca2d8bc13575d5c5d2333d60a99b46f3fdba88a7b6ddf2849638c9",
+  "versions": {
+    "python": "3.12.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "torch": "2.15.0"
+  },
+  "wall_seconds": 2346.2776057501324,
+  "config": {
+    "user_fraction": 1.0,
+    "selection_metric": "hit_macro_harmonic",
+    "xgboost": {
+      "feature_modes": [
+        "metadata",
+        "exploratory"
+      ],
+      "settings": [
+        {
+          "dim": 6,
+          "lr": 0.1,
+          "l2": 1.0,
+          "max_epochs": 300,
+          "check_every": 25
+        }
+      ]
+    },
+    "seeds": [
+      2026,
+      2027,
+      2028
+    ],
+    "max_epochs": 12,
+    "feature_modes": [
+      "history",
+      "behavior",
+      "metadata",
+      "exploratory"
+    ],
+    "logistic_l2": [
+      0.0001,
+      0.001
+    ],
+    "mlp_hidden": [
+      32
+    ],
+    "factor_dimensions": [
+      2,
+      4,
+      8
+    ],
+    "learning_rate": 0.003,
+    "factor_l2": 0.0001,
+    "recent_windows_days": [
+      30,
+      90,
+      180
+    ],
+    "half_lives_days": [
+      30,
+      90,
+      180
+    ],
+    "markov_prior_strengths": [
+      0.1,
+      1.0,
+      10.0
+    ],
+    "ensemble_weights": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "bootstrap_samples": 1000,
+    "factor_refinements": [
+      {
+        "lr": 0.001,
+        "l2": 0.0001
+      },
+      {
+        "lr": 0.003,
+        "l2": 0.001
+      }
+    ],
+    "development_fold_quantiles": [
+      [
+        0.5,
+        0.6
+      ],
+      [
+        0.6,
+        0.7
+      ]
+    ]
+  },
+  "test_lift_vs_user_mode": {
+    "lift": -0.018928056582808495,
+    "ci_low": -0.019625847521016284,
+    "ci_high": -0.018241124437524455,
+    "samples": 1000,
+    "seed": 2026
+  },
+  "dataset": "steam_v2",
+  "evaluation_status": "Temporal holdout on UCSD Steam V2; all selection used the validation window only.",
+  "development_fold_status": "Earlier temporal diagnostics with settings selected on the later validation window; not independent nested cross-validation."
+}

@@ -236,3 +236,16 @@ Erik/steamdataset/*
 
 
 steam_v2_data/
+
+# macOS
+.DS_Store
+
+# George's local scratch, caches and heavy V2 artifacts (regenerate with experiments.py --dataset steam_v2)
+george/.smoke/
+george/.mplconfig/
+george/outputs_steam_v2/prepared_events.pkl
+george/outputs_steam_v2/checkpoints/
+george/outputs_steam_v2/*.npz
+george/outputs_steam_v2/split_interactions.csv.gz
+george/outputs_steam_v2/test_predictions.csv.gz
+george/outputs_steam_v2/user_recommendations.csv.gz

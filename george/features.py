@@ -11,9 +11,15 @@ class Events:
     u: np.ndarray
     t: np.ndarray
     y: np.ndarray
+    x: np.ndarray = None
+    x_names: tuple = ()
+    next_day: bool = False
+    min_history: int = 1
 
     def take(self, mask):
-        return Events(self.u[mask], self.t[mask], self.y[mask])
+        return Events(self.u[mask], self.t[mask], self.y[mask],
+                      None if self.x is None else self.x[mask], self.x_names,
+                      self.next_day, self.min_history)
 
     def __len__(self):
         return len(self.u)
@@ -83,12 +89,63 @@ class History:
         y = self.events.y if days is None else self.events.y[self.events.t >= self.cutoff - days * DAY]
         return y.mean(axis=0) if len(y) else self.prior
 
-    def features(self, users):
+    def features(self, users, mode='history'):
         age = np.minimum((self.cutoff - self.last_time[users]) / DAY, 3650)
         age[self.n[users] == 0] = 3650
-        return np.column_stack([self.profile()[users], self.profile(90)[users], self.last[users],
+        base = np.column_stack([self.profile()[users], self.profile(90)[users], self.last[users],
                                 np.broadcast_to(self.popularity(90), (len(users), self.k)),
                                 np.log1p(self.n[users]) / 10, np.log1p(age) / 10]).astype(np.float32)
+        if mode == 'history':
+            return base
+        if not hasattr(self, '_behavior'):
+            first = np.full(self.n_users, self.cutoff, dtype=np.int64)
+            np.minimum.at(first, self.events.u, self.events.t)
+            span = np.maximum((self.last_time - first) / DAY, 0)
+            active = pd.DataFrame({'u': self.events.u, 't': self.events.t}).drop_duplicates()
+            days = np.bincount(active.u, minlength=self.n_users)
+            recent = np.bincount(self.events.u[self.events.t >= self.cutoff - 90 * DAY], minlength=self.n_users)
+            p = self.counts / np.maximum(self.counts.sum(axis=1, keepdims=True), 1)
+            entropy = -(p * np.log(np.maximum(p, 1e-12))).sum(axis=1)
+            self._behavior = np.column_stack([np.log1p(span) / 10, np.log1p(days) / 10,
+                np.log1p(span / np.maximum(days - 1, 1)) / 10,
+                recent / np.maximum(self.n, 1), entropy / np.log(self.k),
+                (self.counts > 0).mean(axis=1)]).astype(np.float32)
+        parts = [base, self._behavior[users]]
+        if mode in ('metadata', 'exploratory') and self.events.x is not None:
+            if not hasattr(self, '_metadata'):
+                self._metadata = self.aggregate(self.events.x) / np.maximum(self.n[:, None], 1)
+            parts.append(self._metadata[users][:, self.metadata_columns(mode)])
+            if mode == 'exploratory' and 'snapshot_log_hours' in self.events.x_names:
+                parts.append(self.hours_profile()[users])
+        return np.column_stack(parts).astype(np.float32)
+
+    def metadata_columns(self, mode):
+        return [i for i, name in enumerate(self.events.x_names)
+                if mode == 'exploratory' or not name.startswith('snapshot_')]
+
+    def feature_names(self, mode='history'):
+        g = range(self.k)
+        names = ([f'profile_g{j}' for j in g] + [f'profile_90d_g{j}' for j in g] + [f'last_day_g{j}' for j in g]
+                 + [f'popularity_90d_g{j}' for j in g] + ['log_history_length', 'log_days_since_last'])
+        if mode == 'history':
+            return names
+        names += ['log_active_span', 'log_active_days', 'log_mean_gap', 'recent_90d_share',
+                  'genre_entropy', 'genre_breadth']
+        if mode in ('metadata', 'exploratory') and self.events.x is not None:
+            names += ['mean_' + self.events.x_names[i] for i in self.metadata_columns(mode)]
+            if mode == 'exploratory' and 'snapshot_log_hours' in self.events.x_names:
+                names += [f'hours_weighted_profile_g{j}' for j in g]
+        return names
+
+    def hours_profile(self):
+        """Genre shares weighted by log playtime on each reviewed game."""
+        if not hasattr(self, '_hours'):
+            w = self.events.x[:, self.events.x_names.index('snapshot_log_hours')].astype(np.float64) + .01
+            counts = self.aggregate(self.events.y * w[:, None])
+            denom = np.bincount(self.events.u, weights=w, minlength=self.n_users)
+            self._hours = np.divide(counts, denom[:, None], out=np.broadcast_to(self.prior, counts.shape).copy(),
+                                    where=denom[:, None] > 0).astype(np.float32)
+        return self._hours
 
     def transitions(self, alpha=1):
         prev = previous_sets(self.events)
@@ -99,7 +156,20 @@ class History:
         return (counts + alpha * self.prior) / (totals[:, None] + alpha)
 
 
-def snapshot_examples(e, n_users):
+def first_day_targets(e, min_counts=None, min_history=1):
+    """One multi-label basket per user's first day in a future window."""
+    if not len(e):
+        return e.take(np.zeros(0, dtype=bool))
+    f = pd.DataFrame(e.y, columns=range(e.y.shape[1]))
+    f['u'], f['t'] = e.u, e.t
+    f = f[f.t.eq(f.groupby('u').t.transform('min'))]
+    f = f.groupby(['u', 't'], sort=True)[list(range(e.y.shape[1]))].max().reset_index()
+    if min_counts is not None:
+        f = f[min_counts[f.u.to_numpy()] >= min_history]
+    return Events(f.u.to_numpy(), f.t.to_numpy(), f[list(range(e.y.shape[1]))].to_numpy(dtype=np.float32))
+
+
+def snapshot_examples(e, n_users, mode='history'):
     """Three disjoint target windows wholly inside fitting data.
 
     Each window freezes features at its left boundary. This mirrors the main
@@ -112,8 +182,13 @@ def snapshot_examples(e, n_users):
         target = (e.t >= left) & (e.t < right)
         if not target.any():
             continue
+        if not (e.t < left).any():
+            continue
         h = History(e.take(e.t < left), n_users, left)
-        xs.append(h.features(e.u[target])); ys.append(e.y[target]); us.append(e.u[target])
+        future = first_day_targets(e.take(target), h.n, e.min_history) if e.next_day else e.take(target)
+        if not len(future):
+            continue
+        xs.append(h.features(future.u, mode)); ys.append(future.y); us.append(future.u)
     if not xs:
         raise ValueError('Not enough distinct timestamps for snapshot training')
     return np.concatenate(xs), np.concatenate(ys), np.concatenate(us)

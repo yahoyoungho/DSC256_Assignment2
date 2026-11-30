@@ -31,6 +31,11 @@ def evaluate_scores(e, scores, n_history, prior):
                'review_hit_at_1': float(hits.mean()), 'user_ndcg_at_3': float(per_user.ndcg3.mean()),
                'genre_coverage': int(np.unique(prediction).size),
                'uniform_random_expected_hit': float(pd.Series(e.y.sum(axis=1) / e.y.shape[1]).groupby(e.u).mean().mean())}
+    support = e.y.sum(axis=0)
+    correct = e.y[np.arange(len(e)), prediction][:, None] * (prediction[:, None] == np.arange(e.y.shape[1]))
+    recalls = correct.sum(axis=0)[support > 0] / support[support > 0]
+    results['macro_recall_at_1'] = float(recalls.mean())
+    results['hit_macro_harmonic'] = float(2 / (1 / max(results['user_hit_at_1'], 1e-12) + 1 / max(results['macro_recall_at_1'], 1e-12)))
     cohorts = []
     h = per_user.history
     masks = {'cold': h == 0, 'warm': h > 0, '1-2': h.between(1, 2), '3-4': h.between(3, 4), '5+': h >= 5}

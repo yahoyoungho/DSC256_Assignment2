@@ -1,0 +1,20 @@
+{
+  "archive_rows": 7793069,
+  "sampled_rows_with_keys": 7793069,
+  "invalid_dates_removed": 0,
+  "duplicate_user_game_pairs_removed": 903341,
+  "missing_catalog_reviews_removed": 0,
+  "no_gameplay_genre_reviews_removed": 179761,
+  "users_before_singleton_filter": 2533704,
+  "single_review_users_removed": 1557533,
+  "retained_events": 5152434,
+  "retained_users": 976171,
+  "retained_games": 14045,
+  "fingerprint": "f429403058ac61c1962b9d933e3193ede5346a1ed04a0107c8d39ebc4e45826e",
+  "user_fraction": 1.0,
+  "seed": 256,
+  "user_field": "username",
+  "identity_note": "author_steamid is a legacy column name containing a hashed username/user_id, not a verified Steam ID.",
+  "cohort_note": "Full-observation singleton removal conditions on eventual activity. Evaluation additionally requires past-only history at each cutoff.",
+  "feedback_note": "Reviews record a choice to review, not necessarily liking or purchase. No positive-only flag is assumed."
+}

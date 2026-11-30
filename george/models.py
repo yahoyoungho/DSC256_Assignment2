@@ -6,7 +6,9 @@ claim to reproduce the original game-level FPMC benchmark.
 import copy
 import hashlib
 import time
+from pathlib import Path
 import numpy as np
+import pandas as pd
 import torch
 from torch import nn
 from features import previous_sets, snapshot_examples
@@ -31,6 +33,8 @@ class Baseline:
             result = np.broadcast_to(h.popularity(self.params['days']), (len(users), h.k)).copy()
         elif self.kind in ('user', 'recency', 'fractional'):
             result = h.profile(self.params.get('half_life'), self.kind == 'fractional')[users].copy()
+        elif self.kind == 'hours':
+            result = h.hours_profile()[users].copy()
         elif self.kind == 'last':
             result = h.last[users].copy()
         elif self.kind == 'markov1':
@@ -80,27 +84,41 @@ class Factor(nn.Module):
         return result
 
 
+FEATURE_KINDS = ('logistic', 'mlp')
+
+
+def feature_network(kind, inputs, outputs, hidden):
+    if kind == 'logistic':
+        return nn.Linear(inputs, outputs)
+    return nn.Sequential(nn.Linear(inputs, hidden), nn.ReLU(), nn.Linear(hidden, outputs))
+
+
 class Learned:
-    def __init__(self, kind, dim=4, lr=.003, l2=.0001, seed=2026, max_epochs=8):
+    def __init__(self, kind, dim=4, lr=.003, l2=.0001, seed=2026, max_epochs=8, feature_mode='history'):
         self.kind, self.dim, self.lr, self.l2 = kind, dim, lr, l2
         self.seed, self.max_epochs = seed, max_epochs
         self.curve = []
+        self.feature_mode = feature_mode
 
     def config(self):
         return dict(kind=self.kind, dim=self.dim, lr=self.lr, l2=self.l2,
-                    seed=self.seed, max_epochs=self.max_epochs)
+                    seed=self.seed, max_epochs=self.max_epochs, feature_mode=self.feature_mode)
 
-    def fit(self, h, validation=None, epochs=None, training_cache=None):
+    def output_layer(self):
+        return self.net if self.kind == 'logistic' else self.net[-1]
+
+    def fit(self, h, validation=None, epochs=None, training_cache=None, metric='user_hit_at_1'):
         torch.manual_seed(self.seed)
         rng = np.random.default_rng(self.seed)
         e = h.events
-        if self.kind == 'logistic':
-            x, y, u = training_cache if training_cache is not None else snapshot_examples(e, h.n_users)
-            self.net = nn.Linear(x.shape[1], h.k)
+        if self.kind in FEATURE_KINDS:
+            x, y, u = training_cache if training_cache is not None else snapshot_examples(e, h.n_users, self.feature_mode)
+            self.net = feature_network(self.kind, x.shape[1], h.k, self.dim)
             with torch.no_grad():
-                self.net.weight.zero_()
+                out = self.output_layer()
+                out.weight.zero_() if self.kind == 'logistic' else out.weight.mul_(.1)
                 p = np.clip(h.prior, .001, .999)
-                self.net.bias.copy_(torch.tensor(np.log(p / (1 - p))))
+                out.bias.copy_(torch.tensor(np.log(p / (1 - p))))
             inputs = torch.from_numpy(x)
             previous = None
         else:
@@ -132,11 +150,11 @@ class Learned:
             for batch in np.array_split(rng.permutation(len(y)), max(1, int(np.ceil(len(y) / 8192)))):
                 idx = torch.from_numpy(batch)
                 optimizer.zero_grad()
-                prediction = self.net(inputs[idx]) if self.kind == 'logistic' else self.net(inputs[idx], previous[idx])
+                prediction = self.net(inputs[idx]) if self.kind in FEATURE_KINDS else self.net(inputs[idx], previous[idx])
                 target = targets[idx]
-                if self.kind == 'logistic':
+                if self.kind in FEATURE_KINDS:
                     loss = nn.functional.binary_cross_entropy_with_logits(prediction, target, reduction='none').mean(dim=1)
-                    reg = self.net.weight.square().mean()
+                    reg = sum(p.square().mean() for n, p in self.net.named_parameters() if n.endswith('weight'))
                 else:
                     # Exact BPR-style average over ALL positive/negative genre pairs.
                     # A negative is absent from this event, not a lifelong dislike.
@@ -154,7 +172,7 @@ class Learned:
                 loss_sum += float(objective.detach()) * len(batch)
             value = None
             if validation is not None:
-                value = evaluate_scores(validation, self.scores(h, validation.u), h.n, h.prior)[0]['user_hit_at_1']
+                value = evaluate_scores(validation, self.scores(h, validation.u), h.n, h.prior)[0][metric]
                 if value > best + 1e-10:
                     best, self.best_epoch, stale = value, epoch, 0
                     best_state = copy.deepcopy(self.net.state_dict())
@@ -162,7 +180,7 @@ class Learned:
                     stale += 1
             else:
                 self.best_epoch = epoch
-            self.curve.append({'epoch': epoch, 'training_loss': loss_sum / len(y), 'validation_user_hit_at_1': value})
+            self.curve.append({'epoch': epoch, 'training_loss': loss_sum / len(y), 'validation_' + metric: value})
             if validation is not None and stale >= 3:
                 break
         if best_state is not None:
@@ -175,8 +193,8 @@ class Learned:
         parts = []
         with torch.no_grad():
             for ids in np.array_split(users, max(1, int(np.ceil(len(users) / 32768)))):
-                if self.kind == 'logistic':
-                    p = self.net(torch.from_numpy(h.features(ids))).sigmoid().numpy()
+                if self.kind in FEATURE_KINDS:
+                    p = self.net(torch.from_numpy(h.features(ids, self.feature_mode))).sigmoid().numpy()
                 else:
                     uid = torch.from_numpy(self.user_map[ids].astype(np.int64))
                     p = self.net(uid, torch.from_numpy(h.last[ids])).numpy()
@@ -186,7 +204,7 @@ class Learned:
                         short = self.user_map[ids] == 0
                         p[short] = np.log(np.clip(h.profile()[ids[short]], .001, .999) /
                                           (1 - np.clip(h.profile()[ids[short]], .001, .999)))
-                p[h.n[ids] == 0] = h.prior if self.kind == 'logistic' else np.log(np.clip(h.prior, .001, .999) / (1 - np.clip(h.prior, .001, .999)))
+                p[h.n[ids] == 0] = h.prior if self.kind in FEATURE_KINDS else np.log(np.clip(h.prior, .001, .999) / (1 - np.clip(h.prior, .001, .999)))
                 parts.append(p)
         return np.concatenate(parts)
 
@@ -200,11 +218,89 @@ class Learned:
         with np.load(path, allow_pickle=False) as data:
             if self.kind == 'logistic':
                 self.net = nn.Linear(data['weight'].shape[1], data['weight'].shape[0])
+            elif self.kind == 'mlp':
+                self.net = feature_network('mlp', data['0.weight'].shape[1], data['2.weight'].shape[0], data['0.weight'].shape[0])
             else:
                 self.user_map = data['user_map'].copy()
                 self.net = Factor(data['user.weight'].shape[0] - 1, len(prior), self.dim, self.kind, prior)
             self.net.load_state_dict({k: torch.tensor(data[k]) for k in data.files if k != 'user_map'})
         return self
+
+
+class Boosted:
+    """Gradient-boosted trees on the same frozen-cutoff snapshot features.
+
+    One binary tree per genre per round; the number of rounds is chosen on the
+    validation window with the selection metric, like epochs for Learned.
+    """
+    def __init__(self, kind='xgboost', dim=6, lr=.1, l2=1., seed=2026, max_epochs=300,
+                 feature_mode='metadata', check_every=25):
+        self.kind, self.dim, self.lr, self.l2 = kind, dim, lr, l2
+        self.seed, self.max_epochs, self.feature_mode = seed, max_epochs, feature_mode
+        self.check_every = check_every
+        self.curve = []
+
+    def config(self):
+        return dict(kind=self.kind, dim=self.dim, lr=self.lr, l2=self.l2, seed=self.seed,
+                    max_epochs=self.max_epochs, feature_mode=self.feature_mode, check_every=self.check_every)
+
+    def params(self):
+        return {'objective': 'binary:logistic', 'tree_method': 'hist', 'multi_strategy': 'one_output_per_tree',
+                'max_depth': self.dim, 'eta': self.lr, 'lambda': self.l2, 'subsample': .8,
+                'colsample_bytree': .8, 'min_child_weight': 50, 'seed': self.seed, 'nthread': 8}
+
+    def fit(self, h, validation=None, epochs=None, training_cache=None, metric='user_hit_at_1'):
+        import xgboost
+        x, y, u = training_cache if training_cache is not None else snapshot_examples(h.events, h.n_users, self.feature_mode)
+        counts = np.bincount(u, minlength=h.n_users)
+        w = 1 / counts[u]
+        data = xgboost.DMatrix(x, label=y, weight=w / w.mean())
+        p = np.clip(h.prior, .001, .999)
+        data.set_base_margin(np.broadcast_to(np.log(p / (1 - p)), y.shape).astype(np.float32))
+        self.training_examples = len(y)
+        self.booster, self.best_epoch, best = None, epochs or self.max_epochs, -np.inf
+        total, stale = epochs or self.max_epochs, 0
+        for done in range(self.check_every, total + self.check_every, self.check_every):
+            rounds = min(done, total) - (0 if self.booster is None else self.booster.num_boosted_rounds())
+            self.booster = xgboost.train(self.params(), data, rounds, xgb_model=self.booster)
+            if validation is None:
+                continue
+            value = evaluate_scores(validation, self.scores(h, validation.u), h.n, h.prior)[0][metric]
+            self.curve.append({'epoch': int(min(done, total)), 'validation_' + metric: value})
+            if value > best + 1e-10:
+                best, self.best_epoch, stale = value, int(min(done, total)), 0
+            else:
+                stale += 1
+                if stale >= 3:
+                    break
+        if validation is not None and self.best_epoch < self.booster.num_boosted_rounds():
+            self.booster = self.booster[:self.best_epoch]
+        return self
+
+    def scores(self, h, users):
+        import xgboost
+        users = np.asarray(users)
+        parts = []
+        p = np.clip(h.prior, .001, .999)
+        for ids in np.array_split(users, max(1, int(np.ceil(len(users) / 262144)))):
+            d = xgboost.DMatrix(h.features(ids, self.feature_mode))
+            d.set_base_margin(np.broadcast_to(np.log(p / (1 - p)), (len(ids), h.k)).astype(np.float32))
+            s = self.booster.predict(d).reshape(len(ids), h.k)
+            s[h.n[ids] == 0] = h.prior
+            parts.append(s)
+        return np.concatenate(parts) if parts else np.zeros((0, h.k))
+
+    def save_parameters(self, path):
+        Path(path).write_bytes(bytes(self.booster.save_raw('ubj')))
+
+    def load_parameters(self, path, prior):
+        import xgboost
+        self.booster = xgboost.Booster(model_file=bytearray(Path(path).read_bytes()))
+        return self
+
+    def feature_importance(self, names):
+        gain = self.booster.get_score(importance_type='total_gain')
+        return pd.Series({names[int(k[1:])]: v for k, v in gain.items()}).reindex(names, fill_value=0.)
 
 
 class RankEnsemble:
