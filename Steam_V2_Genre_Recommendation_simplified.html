@@ -7662,11 +7662,11 @@ steam_reviews.json.gz | fields: ['date', 'early_access', 'hours', 'page', 'page_
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea">
-<div class="jp-InputPrompt jp-InputArea-prompt">In [210]:</div>
+<div class="jp-InputPrompt jp-InputArea-prompt">In [250]:</div>
 <div class="jp-CodeMirrorEditor jp-Editor jp-InputArea-editor" data-type="inline">
 <div class="cm-editor cm-s-jupyter">
-<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Review the first 5 records of the reviews file</span>
-<span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">records</span><span class="p">(</span><span class="n">reviews_file</span><span class="p">),</span> <span class="mi">5</span><span class="p">))</span><span class="o">.</span><span class="n">head</span><span class="p">()</span>
+<div class="highlight hl-ipython3"><pre><span></span><span class="c1"># Review the first 5 records of the games file</span>
+<span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">records</span><span class="p">(</span><span class="n">games_file</span><span class="p">),</span> <span class="mi">5</span><span class="p">))</span><span class="o">.</span><span class="n">head</span><span class="p">()</span>
 </pre></div>
 </div>
 </div>
@@ -7677,7 +7677,7 @@ steam_reviews.json.gz | fields: ['date', 'early_access', 'hours', 'page', 'page_
 </div>
 <div class="jp-OutputArea jp-Cell-outputArea">
 <div class="jp-OutputArea-child jp-OutputArea-executeResult">
-<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[210]:</div>
+<div class="jp-OutputPrompt jp-OutputArea-prompt">Out[250]:</div>
 <div class="jp-RenderedHTMLCommon jp-RenderedHTML jp-OutputArea-output jp-OutputArea-executeResult" data-mime-type="text/html" tabindex="0">
 <div>
 <style scoped="">
@@ -7697,95 +7697,113 @@ steam_reviews.json.gz | fields: ['date', 'early_access', 'hours', 'page', 'page_
 <thead>
 <tr style="text-align: right;">
 <th></th>
-<th>username</th>
-<th>hours</th>
-<th>products</th>
-<th>product_id</th>
-<th>page_order</th>
-<th>date</th>
-<th>text</th>
+<th>publisher</th>
+<th>genres</th>
+<th>app_name</th>
+<th>title</th>
+<th>url</th>
+<th>release_date</th>
+<th>tags</th>
+<th>discount_price</th>
+<th>reviews_url</th>
+<th>specs</th>
+<th>price</th>
 <th>early_access</th>
-<th>page</th>
-<th>found_funny</th>
-<th>compensation</th>
-<th>user_id</th>
+<th>id</th>
+<th>developer</th>
+<th>sentiment</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <th>0</th>
-<td>Chaos Syren</td>
-<td>0.1</td>
-<td>41</td>
-<td>725280</td>
-<td>0</td>
-<td>2017-12-17</td>
-<td>This would not be acceptable as an entertainme...</td>
+<td>Kotoshiro</td>
+<td>[Action, Casual, Indie, Simulation, Strategy]</td>
+<td>Lost Summoner Kitty</td>
+<td>Lost Summoner Kitty</td>
+<td>http://store.steampowered.com/app/761140/Lost_...</td>
+<td>2018-01-04</td>
+<td>[Strategy, Action, Indie, Casual, Simulation]</td>
+<td>4.49</td>
+<td>http://steamcommunity.com/app/761140/reviews/?...</td>
+<td>[Single-player]</td>
+<td>4.99</td>
 <td>False</td>
-<td>1</td>
-<td>NaN</td>
-<td>NaN</td>
+<td>761140</td>
+<td>Kotoshiro</td>
 <td>NaN</td>
 </tr>
 <tr>
 <th>1</th>
-<td>₮ʜᴇ Wᴀʀᴛᴏɴ</td>
-<td>51.1</td>
-<td>769</td>
-<td>328100</td>
-<td>0</td>
-<td>2017-12-27</td>
-<td>looks like a facebook game</td>
+<td>Making Fun, Inc.</td>
+<td>[Free to Play, Indie, RPG, Strategy]</td>
+<td>Ironbound</td>
+<td>Ironbound</td>
+<td>http://store.steampowered.com/app/643980/Ironb...</td>
+<td>2018-01-04</td>
+<td>[Free to Play, Strategy, Indie, RPG, Card Game...</td>
+<td>NaN</td>
+<td>http://steamcommunity.com/app/643980/reviews/?...</td>
+<td>[Single-player, Multi-player, Online Multi-Pla...</td>
+<td>Free To Play</td>
 <td>False</td>
-<td>1</td>
-<td>NaN</td>
-<td>NaN</td>
-<td>NaN</td>
+<td>643980</td>
+<td>Secret Level SRL</td>
+<td>Mostly Positive</td>
 </tr>
 <tr>
 <th>2</th>
-<td>hello?&lt;</td>
-<td>14.6</td>
-<td>2</td>
-<td>328100</td>
-<td>1</td>
-<td>2017-10-16</td>
-<td>Better than Minecraft</td>
-<td>False</td>
-<td>1</td>
-<td>2.0</td>
-<td>Product received for free</td>
+<td>Poolians.com</td>
+<td>[Casual, Free to Play, Indie, Simulation, Sports]</td>
+<td>Real Pool 3D - Poolians</td>
+<td>Real Pool 3D - Poolians</td>
+<td>http://store.steampowered.com/app/670290/Real_...</td>
+<td>2017-07-24</td>
+<td>[Free to Play, Simulation, Sports, Casual, Ind...</td>
 <td>NaN</td>
+<td>http://steamcommunity.com/app/670290/reviews/?...</td>
+<td>[Single-player, Multi-player, Online Multi-Pla...</td>
+<td>Free to Play</td>
+<td>False</td>
+<td>670290</td>
+<td>Poolians.com</td>
+<td>Mostly Positive</td>
 </tr>
 <tr>
 <th>3</th>
-<td>Cyderine916</td>
-<td>5.0</td>
-<td>64</td>
-<td>35140</td>
-<td>0</td>
-<td>2018-01-04</td>
-<td>I love and idolized Batman and this game is Ma...</td>
+<td>彼岸领域</td>
+<td>[Action, Adventure, Casual]</td>
+<td>弹炸人2222</td>
+<td>弹炸人2222</td>
+<td>http://store.steampowered.com/app/767400/2222/</td>
+<td>2017-12-07</td>
+<td>[Action, Adventure, Casual]</td>
+<td>0.83</td>
+<td>http://steamcommunity.com/app/767400/reviews/?...</td>
+<td>[Single-player]</td>
+<td>0.99</td>
 <td>False</td>
-<td>1</td>
-<td>NaN</td>
-<td>NaN</td>
+<td>767400</td>
+<td>彼岸领域</td>
 <td>NaN</td>
 </tr>
 <tr>
 <th>4</th>
-<td>DarklyThinking</td>
-<td>16.6</td>
-<td>577</td>
-<td>35140</td>
-<td>1</td>
-<td>2018-01-04</td>
-<td>Still worth playing in 2018.\nProbably my favo...</td>
+<td>NaN</td>
+<td>NaN</td>
+<td>Log Challenge</td>
+<td>NaN</td>
+<td>http://store.steampowered.com/app/773570/Log_C...</td>
+<td>NaN</td>
+<td>[Action, Indie, Casual, Sports]</td>
+<td>1.79</td>
+<td>http://steamcommunity.com/app/773570/reviews/?...</td>
+<td>[Single-player, Full controller support, HTC V...</td>
+<td>2.99</td>
 <td>False</td>
-<td>1</td>
+<td>773570</td>
 <td>NaN</td>
 <td>NaN</td>
-<td>76561198007483075</td>
 </tr>
 </tbody>
 </table>
