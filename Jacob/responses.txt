@@ -1,0 +1,43 @@
+you are assigned to submissions:
+submission_452661212: https://cseweb.ucsd.edu/classes/fa26/cse258-001/a2/submission_452661212/
+submission_452795764: https://cseweb.ucsd.edu/classes/fa26/cse258-001/a2/submission_452795764/
+submission_452384802: https://cseweb.ucsd.edu/classes/fa26/cse258-001/a2/submission_452384802/
+submission_452791863: https://cseweb.ucsd.edu/classes/fa26/cse258-001/a2/submission_452791863/
+
+submit your responses in a file named responses.txt in the form:
+
+{
+  "submission_452661212": 
+    [(score_out_of_five_for_Q1, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q2, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q3, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q4, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q5, "1-2 sentence friendly explanation of score")],
+  "submission_452795764": 
+    [(score_out_of_five_for_Q1, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q2, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q3, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q4, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q5, "1-2 sentence friendly explanation of score")],
+  "submission_452384802": 
+    [(score_out_of_five_for_Q1, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q2, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q3, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q4, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q5, "1-2 sentence friendly explanation of score")],
+  "submission_452791863": 
+    [(score_out_of_five_for_Q1, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q2, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q3, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q4, "1-2 sentence friendly explanation of score"),
+     (score_out_of_five_for_Q5, "1-2 sentence friendly explanation of score")],
+  "ranking": [list of the above submission IDs ordered from MOST EXCELLENT to LEAST EXCELLENT]
+}
+
+invalid syntax (<string>, line 0)
+No response submitted for submission submission_452661212
+No response submitted for submission submission_452795764
+No response submitted for submission submission_452384802
+No response submitted for submission submission_452791863
+Expected a ranking of all responses
+YOUR SUBMISSION IS NOT VALID
